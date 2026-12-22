@@ -12,7 +12,6 @@ CLASSES = ["Minor", "Moderate", "Large"]
 COLORS = {"Minor": "#2ca02c", "Moderate": "#ff7f0e", "Large": "#d62728"}
 MARKERS = {"Minor": "o", "Moderate": "s", "Large": "^"}
 
-# Precomputed models from spillway_V.csv (n = 74) when no CSV is uploaded
 PRESET_MODELS = [
     ("Script 1 Baseline (Class-Median Ratio)", "Shift +30", 0.75, "Class-Median Ratio", 0.15, 1.24, 63.5, 66.7, 0),
     ("Script 2", "Base-10 Exp: 10^(Edoa/10)", 0.75, "Conservative Envelope", 14.041, 121.366, 68.9, 83.3, 0),
@@ -63,11 +62,10 @@ def parse_jo(val) -> float:
         return np.nan
 
 
-def compute_f_doa(edoa: float | pd.Series, transform_name: str):
-    if transform_name == "Shift +30":
-        return edoa + 30.0
-    if transform_name == "Shift +45":
-        return edoa + 45.0
+def compute_f_doa(edoa, transform_name: str):
+    if transform_name.startswith("Shift +"):
+        offset = float(transform_name.split("+", 1)[1])
+        return edoa + offset
     if transform_name == "Base-10 Exp: 10^(Edoa/10)":
         return 10.0 ** (edoa / 10.0)
     raise ValueError(f"Unknown Edoa transform: {transform_name}")
@@ -101,7 +99,6 @@ def build_models_from_csv(uploaded_file):
 
     rows = []
 
-    # Script 1 fixed baseline (class-median ratios, dynamic shift, b = 0.75)
     min_edoa = df_clean["Edoa"].min()
     shift_const = 25.0 if min_edoa > -25 else np.ceil(abs(min_edoa) / 5.0) * 5.0 + 5.0
     s1_trans = f"Shift +{int(shift_const)}"
@@ -131,7 +128,6 @@ def build_models_from_csv(uploaded_file):
         "Large_as_Minor": int(np.sum((actual == "Large") & (preds_s1 == "Minor"))),
     })
 
-    # Script 2 model grid
     for trans_name in ["Shift +30", "Shift +45", "Base-10 Exp: 10^(Edoa/10)"]:
         f_doa = compute_f_doa(df_clean["Edoa"], trans_name)
         gr_series = (df_clean["Kb"] * df_clean["Kd"] * f_doa) / df_clean["Jo_safe"]
@@ -184,9 +180,11 @@ def build_models_from_csv(uploaded_file):
                     "Large_as_Minor": int(np.sum((actual == "Large") & (preds == "Minor"))),
                 })
 
-    model_df = pd.DataFrame(rows).sort_values(
-        by=["Accuracy_%", "Large_Caught_%"], ascending=[False, False]
-    ).reset_index(drop=True)
+    model_df = (
+        pd.DataFrame(rows)
+        .sort_values(by=["Accuracy_%", "Large_Caught_%"], ascending=[False, False])
+        .reset_index(drop=True)
+    )
     return model_df, df_clean, target_col, pa_col
 
 
@@ -213,12 +211,12 @@ with st.sidebar:
     else:
         models_df = pd.DataFrame(
             PRESET_MODELS,
-columns=[
-"Source",
-"Edoa_Transform",
-"Slope_b",
-"Boundary_Method",
-"a1",
+            columns=[
+                "Source",
+                "Edoa_Transform",
+                "Slope_b",
+                "Boundary_Method",
+                "a1",
 "a2",
 "Accuracy_%",
 "Large_Caught_%",
