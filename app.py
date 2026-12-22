@@ -12,6 +12,18 @@ CLASSES = ["Minor", "Moderate", "Large"]
 COLORS = {"Minor": "#2ca02c", "Moderate": "#ff7f0e", "Large": "#d62728"}
 MARKERS = {"Minor": "o", "Moderate": "s", "Large": "^"}
 
+PRESET_COLS = [
+    "Source",
+    "Edoa_Transform",
+    "Slope_b",
+    "Boundary_Method",
+    "a1",
+    "a2",
+    "Accuracy_%",
+    "Large_Caught_%",
+    "Large_as_Minor",
+]
+
 PRESET_MODELS = [
     ("Script 1 Baseline (Class-Median Ratio)", "Shift +30", 0.75, "Class-Median Ratio", 0.15, 1.24, 63.5, 66.7, 0),
     ("Script 2", "Base-10 Exp: 10^(Edoa/10)", 0.75, "Conservative Envelope", 14.041, 121.366, 68.9, 83.3, 0),
@@ -47,7 +59,7 @@ PRESET_MODELS = [
 ]
 
 
-def parse_jo(val) -> float:
+def parse_jo(val):
     text = str(val).strip()
     if text.startswith("<"):
         return float(text[1:]) / 2.0
@@ -62,16 +74,16 @@ def parse_jo(val) -> float:
         return np.nan
 
 
-def compute_f_doa(edoa, transform_name: str):
+def compute_f_doa(edoa, transform_name):
     if transform_name.startswith("Shift +"):
         offset = float(transform_name.split("+", 1)[1])
         return edoa + offset
     if transform_name == "Base-10 Exp: 10^(Edoa/10)":
         return 10.0 ** (edoa / 10.0)
-    raise ValueError(f"Unknown Edoa transform: {transform_name}")
+    raise ValueError("Unknown Edoa transform: " + str(transform_name))
 
 
-def classify_point(gr: float, pa: float, b: float, a1: float, a2: float) -> str:
+def classify_point(gr, pa, b, a1, a2):
     lower = a1 * (gr ** b)
     upper = a2 * (gr ** b)
     if pa < lower:
@@ -186,9 +198,7 @@ def build_models_from_csv(uploaded_file):
         .reset_index(drop=True)
     )
     return model_df, df_clean, target_col, pa_col
-
-
-def make_label(row: pd.Series) -> str:
+    def make_label(row):
     prefix = "S1" if row["Source"].startswith("Script 1") else "S2"
     return (
         f"[{prefix}] {row['Edoa_Transform']} | b={row['Slope_b']} | "
@@ -209,48 +219,41 @@ with st.sidebar:
     if uploaded is not None:
         models_df, df_clean, target_col, pa_col = build_models_from_csv(uploaded)
     else:
-        models_df = pd.DataFrame(
-            PRESET_MODELS,
-            columns=[
-                "Source",
-                "Edoa_Transform",
-                "Slope_b",
-                "Boundary_Method",
-                "a1",
-"a2",
-"Accuracy_%",
-"Large_Caught_%",
-"Large_as_Minor",
-],
-)
-df_clean, target_col, pa_col = None, None, None
-models_df["Label"] = models_df.apply(make_label, axis=1)
-st.header("2. Select Model")
-default_idx = int(models_df["Accuracy_%"].idxmax())
-selected_label = st.selectbox(
-"Classification equation",
-options=models_df["Label"].tolist(),
-index=default_idx,
-)
-selected = models_df.loc[models_df["Label"] == selected_label].iloc[0]
-st.header("3. Site Parameters & Stream Power")
-kb = st.number_input("Block size index, Kb", min_value=0.001, value=10.0, step=1.0, format="%.3f")
-kd = st.number_input("Inter-block shear strength, Kd", min_value=0.001, value=1.5, step=0.1, format="%.3f")
-edoa = st.number_input("Discontinuity orientation adjustment, Edoa", value=-5.0, step=1.0, format="%.2f")
-jo_input = st.text_input("Joint opening, Jo (mm) — number or range (e.g., <1, 1-2)", value="1.0")
-pa = st.number_input("Unit stream power dissipation, Pa (kW/m²)", min_value=0.01, value=25.0, step=1.0, format="%.2f")
+        models_df = pd.DataFrame(PRESET_MODELS, columns=PRESET_COLS)
+        df_clean, target_col, pa_col = None, None, None
+
+    models_df["Label"] = models_df.apply(make_label, axis=1)
+
+    st.header("2. Select Model")
+    default_idx = int(models_df["Accuracy_%"].idxmax())
+    selected_label = st.selectbox(
+        "Classification equation",
+        options=models_df["Label"].tolist(),
+        index=default_idx,
+    )
+    selected = models_df.loc[models_df["Label"] == selected_label].iloc[0]
+
+    st.header("3. Site Parameters & Stream Power")
+    kb = st.number_input("Block size index, Kb", min_value=0.001, value=10.0, step=1.0, format="%.3f")
+    kd = st.number_input("Inter-block shear strength, Kd", min_value=0.001, value=1.5, step=0.1, format="%.3f")
+    edoa = st.number_input("Discontinuity orientation adjustment, Edoa", value=-5.0, step=1.0, format="%.2f")
+    jo_input = st.text_input("Joint opening, Jo (mm) - number or range (e.g., <1, 1-2)", value="1.0")
+    pa = st.number_input("Unit stream power dissipation, Pa (kW/m2)", min_value=0.01, value=25.0, step=1.0, format="%.2f")
+
 jo_parsed = parse_jo(jo_input)
 if np.isnan(jo_parsed) or jo_parsed < 0:
-st.error("Enter a valid positive number or range (such as 0.5, <1, or 1-2) for Jo (mm).")
-st.stop()
+    st.error("Enter a valid positive number or range (such as 0.5, <1, or 1-2) for Jo (mm).")
+    st.stop()
+
 jo_safe = 0.05 if jo_parsed == 0 else jo_parsed
 f_doa_val = float(compute_f_doa(edoa, selected["Edoa_Transform"]))
 if f_doa_val <= 0:
-st.error(
-f"F_doa = {f_doa_val:.3f} is non-positive for {selected['Edoa_Transform']}. "
-"Choose a larger Edoa or switch to 10^(Edoa/10)."
-)
-st.stop()
+    st.error(
+        f"F_doa = {f_doa_val:.3f} is non-positive for {selected['Edoa_Transform']}. "
+        "Choose a larger Edoa or switch to 10^(Edoa/10)."
+    )
+    st.stop()
+
 gr_val = (kb * kd * f_doa_val) / jo_safe
 b = float(selected["Slope_b"])
 a1 = float(selected["a1"])
@@ -258,81 +261,93 @@ a2 = float(selected["a2"])
 lower_pa = a1 * (gr_val ** b)
 upper_pa = a2 * (gr_val ** b)
 pred_class = classify_point(gr_val, pa, b, a1, a2)
+
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Predicted Erosion Class", pred_class)
 c2.metric("Resistance Index (G_R)", f"{gr_val:.3g}")
-c3.metric("Minor / Mod Threshold (kW/m²)", f"{lower_pa:.2f}")
-c4.metric("Mod / Large Threshold (kW/m²)", f"{upper_pa:.2f}")
+c3.metric("Minor / Mod Threshold (kW/m2)", f"{lower_pa:.2f}")
+c4.metric("Mod / Large Threshold (kW/m2)", f"{upper_pa:.2f}")
+
 st.markdown(
-f"Active equation: Minor/Moderate: $P_a = {a1} \cdot G_R^{{{b}}}$ | "
-f"Moderate/Large: $P_a = {a2} \cdot G_R^{{{b}}}$ | "
-f"Dataset accuracy: {selected['Accuracy_%']:.1f}% | "
-f"Large caught: {selected['Large_Caught_%']:.1f}% | "
-f"Large as Minor: {int(selected['Large_as_Minor'])}"
+    f"Active equation: Minor/Moderate: Pa = {a1} * G_R^{b} | "
+    f"Moderate/Large: Pa = {a2} * G_R^{b} | "
+    f"Dataset accuracy: {selected['Accuracy_%']:.1f}% | "
+    f"Large caught: {selected['Large_Caught_%']:.1f}% | "
+    f"Large as Minor: {int(selected['Large_as_Minor'])}"
 )
+
 fig, ax = plt.subplots(figsize=(9.5, 6.0), dpi=180)
 x_candidates = [gr_val * 0.4, gr_val * 2.5]
+
 if df_clean is not None:
-f_doa_series = compute_f_doa(df_clean["Edoa"], selected["Edoa_Transform"])
-gr_series = (df_clean["Kb"] * df_clean["Kd"] * f_doa_series) / df_clean["Jo_safe"]
-x_candidates.extend([float(gr_series.min()) * 0.7, float(gr_series.max()) * 1.4])
-for cls in CLASSES:
-mask = df_clean[target_col] == cls
-ax.scatter(
-gr_series[mask],
-df_clean.loc[mask, pa_col],
-c=COLORS[cls],
-marker=MARKERS[cls],
-s=55,
-alpha=0.82,
-edgecolors="black",
-linewidth=0.5,
-label=f"{cls} (n={int(mask.sum())})",
-)
+    f_doa_series = compute_f_doa(df_clean["Edoa"], selected["Edoa_Transform"])
+    gr_series = (df_clean["Kb"] * df_clean["Kd"] * f_doa_series) / df_clean["Jo_safe"]
+    x_candidates.extend([float(gr_series.min()) * 0.7, float(gr_series.max()) * 1.4])
+    for cls in CLASSES:
+        mask = df_clean[target_col] == cls
+        ax.scatter(
+            gr_series[mask],
+            df_clean.loc[mask, pa_col],
+            c=COLORS[cls],
+            marker=MARKERS[cls],
+            s=55,
+            alpha=0.82,
+            edgecolors="black",
+            linewidth=0.5,
+            label=f"{cls} (n={int(mask.sum())})",
+        )
 elif selected["Edoa_Transform"] == "Base-10 Exp: 10^(Edoa/10)":
-x_candidates.extend([5e-3, 60.0])
+    x_candidates.extend([5e-3, 60.0])
 else:
-x_candidates.extend([1.5, 1.2e4])
+    x_candidates.extend([1.5, 1.2e4])
+
 gr_min, gr_max = max(min(x_candidates), 1e-4), max(x_candidates)
 x_vals = np.logspace(np.log10(gr_min), np.log10(gr_max), 250)
 y1 = a1 * (x_vals ** b)
 y2 = a2 * (x_vals ** b)
-ax.plot(x_vals, y1, "k--", linewidth=1.6, label=f"Minor / Mod: $P_a = {a1} \cdot G_R^{{{b}}}$")
-ax.plot(x_vals, y2, "k-", linewidth=1.8, label=f"Mod / Large: $P_a = {a2} \cdot G_R^{{{b}}}$")
+
+ax.plot(x_vals, y1, "k--", linewidth=1.6, label=f"Minor / Mod: Pa = {a1} * G_R^{b}")
+ax.plot(x_vals, y2, "k-", linewidth=1.8, label=f"Mod / Large: Pa = {a2} * G_R^{b}")
+
 y_bot = min(float(y1.min()) * 0.5, pa * 0.4, 0.1)
 y_top = max(float(y2.max()) * 1.4, pa * 2.0, 1000.0)
 if df_clean is not None:
-y_bot = min(y_bot, float(df_clean[pa_col].min()) * 0.5)
-y_top = max(y_top, float(df_clean[pa_col].max()) * 2.0)
+    y_bot = min(y_bot, float(df_clean[pa_col].min()) * 0.5)
+    y_top = max(y_top, float(df_clean[pa_col].max()) * 2.0)
+
 ax.fill_between(x_vals, y_bot, y1, color=COLORS["Minor"], alpha=0.07)
 ax.fill_between(x_vals, y1, y2, color=COLORS["Moderate"], alpha=0.07)
 ax.fill_between(x_vals, y2, y_top, color=COLORS["Large"], alpha=0.07)
+
 ax.scatter(
-[gr_val],
-[pa],
-c="gold",
-marker="*",
-s=320,
-edgecolors="black",
-linewidth=1.1,
-zorder=10,
-label=f"Input Case ({pred_class})",
+    [gr_val],
+    [pa],
+    c="gold",
+    marker="*",
+    s=320,
+    edgecolors="black",
+    linewidth=1.1,
+    zorder=10,
+    label=f"Input Case ({pred_class})",
 )
+
 ax.set_xscale("log")
 ax.set_yscale("log")
 ax.set_xlim(gr_min, gr_max)
 ax.set_ylim(y_bot, y_top)
-ax.set_xlabel(f"Composite Geomechanical Resistance Index, $G_R$ ({selected['Edoa_Transform']})")
-ax.set_ylabel("Unit Stream Power Dissipation, $P_a$ (kW/m²)")
+ax.set_xlabel(f"Composite Geomechanical Resistance Index, G_R ({selected['Edoa_Transform']})")
+ax.set_ylabel("Unit Stream Power Dissipation, Pa (kW/m2)")
 ax.set_title(f"{selected['Boundary_Method']} | b = {b} | Accuracy: {selected['Accuracy_%']:.1f}%")
 ax.grid(True, which="major", linestyle="-", alpha=0.4)
 ax.grid(True, which="minor", linestyle=":", alpha=0.25)
 ax.legend(loc="best", frameon=True, fontsize=8.5)
 plt.tight_layout()
 st.pyplot(fig)
+
 with st.expander("View Full Non-ML Model Comparison Table"):
-st.dataframe(
-models_df.drop(columns=["Label"]),
-use_container_width=True,
-hide_index=True,
-)
+    st.dataframe(
+        models_df.drop(columns=["Label"]),
+        use_container_width=True,
+        hide_index=True,
+    )
+
